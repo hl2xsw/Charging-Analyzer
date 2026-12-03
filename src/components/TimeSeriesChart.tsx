@@ -1,6 +1,12 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChargingDataPoint, MetricKey, SeriesConfig } from '../types/charging';
 
+export interface ChartEventMarker {
+  timestampMs: number;
+  label: string;
+  color?: string;
+}
+
 interface TimeSeriesChartProps {
   title: string;
   subtitle?: string;
@@ -19,6 +25,7 @@ interface TimeSeriesChartProps {
   extraHeaderControl?: React.ReactNode;
   showExtendedTooltip?: boolean;
   costCurrency?: string;
+  eventMarkers?: ChartEventMarker[];
 }
 
 interface AxisScale {
@@ -107,6 +114,7 @@ export const TimeSeriesChart: React.FC<TimeSeriesChartProps> = ({
   extraHeaderControl,
   showExtendedTooltip = false,
   costCurrency = '$',
+  eventMarkers = [],
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -606,6 +614,47 @@ export const TimeSeriesChart: React.FC<TimeSeriesChartProps> = ({
                     />
                   )
               )}
+
+              {/* Event markers (e.g., FaultLog timestamp overlay) */}
+              {eventMarkers.length > 0 &&
+                data.length > 1 &&
+                timeExtent.max > timeExtent.min &&
+                eventMarkers.map((marker, idx) => {
+                  if (
+                    marker.timestampMs < timeExtent.min ||
+                    marker.timestampMs > timeExtent.max
+                  ) {
+                    return null;
+                  }
+                  const ratio =
+                    (marker.timestampMs - timeExtent.min) /
+                    (timeExtent.max - timeExtent.min);
+                  const mx = margin.left + ratio * plotWidth;
+                  const strokeColor = marker.color ?? '#DC2626';
+                  const alignEnd = ratio > 0.72;
+                  return (
+                    <g key={`evt-marker-${idx}`}>
+                      <line
+                        x1={mx}
+                        x2={mx}
+                        y1={margin.top}
+                        y2={margin.top + plotHeight}
+                        stroke={strokeColor}
+                        strokeWidth={1.75}
+                        strokeDasharray="4 2"
+                      />
+                      <text
+                        x={alignEnd ? mx - 6 : mx + 6}
+                        y={margin.top + 12}
+                        textAnchor={alignEnd ? 'end' : 'start'}
+                        fill={strokeColor}
+                        className="text-[10px] font-mono font-semibold"
+                      >
+                        {marker.label}
+                      </text>
+                    </g>
+                  );
+                })}
 
               {/* Synchronized crosshair & active point markers */}
               {inspectedPoint && inspectedX !== null && (

@@ -1,0 +1,6 @@
+2026-11-29 01:42:29.900: [connectorId:1]ErrorCode [42313] HMI 485 Communication Error (UISeq:AUTH_READY, PreStat:Available, CurStat:Faulted)
+2026-11-29 01:42:29.900: [connectorId:2]ErrorCode [42313] HMI 485 Communication Error (UISeq:AUTH_READY, PreStat:Available, CurStat:Faulted)
+2026-11-29 01:42:30.009: [connectorId:1]NoError (UISeq:AUTH_READY, PreStat:Faulted, CurStat:Available)
+2026-11-29 01:42:30.009: [connectorId:2]NoError (UISeq:AUTH_READY, PreStat:Faulted, CurStat:Available)
+2026-11-29 01:42:30.025: [connectorId:1]ErrorCode [42313] HMI 485 Communication Error (UISeq:AUTH_READY, PreStat:Available, CurStat:Faulted)
+2026-11-29 01:42:30.025: [connectorId:2]ErrorCode [42313] HMI 485 Communication Error (UISeq:AUTH_READY, PreStat:Available, CurStat:Faulted)
