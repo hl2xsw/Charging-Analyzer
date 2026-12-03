@@ -5,7 +5,7 @@ import { LogInspector } from './components/LogInspector';
 import { ParsedLogResult, SeriesConfig } from './types/charging';
 import { exportTelemetryToCsv, parseChargingLog } from './utils/logParser';
 
-const DEFAULT_SAMPLE_PATH = '/assets/aistudio/20261126_ee98290a.txt';
+const DEFAULT_SAMPLE_PATH = `${import.meta.env.BASE_URL}assets/aistudio/20261126_ee98290a.txt`;
 const DEFAULT_SAMPLE_NAME = '20261126_ee98290a.txt';
 
 type MainChartPreset = 'power_soc' | 'voltage_current' | 'temperature' | 'energy_cost';
