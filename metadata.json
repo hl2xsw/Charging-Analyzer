@@ -1,0 +1,6 @@
+{
+  "name": "Charging Analyzer",
+  "description": "EV 충전 로그(*.txt) 파일을 시간대별 인터랙티브 그래프로 분석하고 마우스 호버로 상세 전력·전압·전류·온도·SoC 데이터를 확인하는 도구입니다.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
