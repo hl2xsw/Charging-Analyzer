@@ -31,7 +31,11 @@ interface FaultAnalyzerViewProps {
   dataset: FolderDataset | null;
   uploadProgress: FolderUploadProgress | null;
   onTriggerFolderUpload: (mode: 'replace' | 'append') => void;
-  onOpenInChargingTab: (parsed: ParsedLogResult, label: string) => void;
+  onOpenInChargingTab: (
+    parsed: ParsedLogResult,
+    label: string,
+    fileRef: ChargingLogFileRef
+  ) => void;
   tempUnit: 'C' | 'F';
   initialFilter?: FaultFilterPreset | null;
   onConsumeInitialFilter?: () => void;
@@ -829,7 +833,8 @@ export const FaultAnalyzerView: React.FC<FaultAnalyzerViewProps> = ({
                       onClick={() =>
                         onOpenInChargingTab(
                           loadedCharging.parsed,
-                          `${loadedCharging.fileRef.chargerId} · ${loadedCharging.fileRef.channel} · ${loadedCharging.fileRef.fileName}`
+                          `${loadedCharging.fileRef.chargerId} · ${loadedCharging.fileRef.channel} · ${loadedCharging.fileRef.fileName}`,
+                          loadedCharging.fileRef
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"

@@ -1,15 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderUp, RotateCcw, Upload, X } from 'lucide-react';
-import { TimeSeriesChart } from './components/TimeSeriesChart';
+import { ChartEventMarker, TimeSeriesChart } from './components/TimeSeriesChart';
 import { LogInspector } from './components/LogInspector';
 import { FaultAnalyzerView, FaultFilterPreset } from './components/FaultAnalyzerView';
 import { StatisticsView } from './components/StatisticsView';
+import { FolderChargingSelector } from './components/FolderChargingSelector';
 import { ParsedLogResult, SeriesConfig } from './types/charging';
-import { FolderDataset, FolderUploadProgress } from './types/folder';
+import {
+  ChargingLogFileRef,
+  FolderDataset,
+  FolderUploadProgress,
+} from './types/folder';
 import { exportTelemetryToCsv, parseChargingLog } from './utils/logParser';
 import {
   buildSampleFolderDataset,
   extractFilesFromDataTransfer,
+  loadChargingFileDetail,
   mergeFolderDatasets,
   parseUploadedFolderFiles,
 } from './utils/folderParser';
@@ -41,6 +47,8 @@ export default function App() {
 
   // Folder dataset (FaultLog + ChargingLOG) state
   const [folderDataset, setFolderDataset] = useState<FolderDataset | null>(null);
+  const [selectedFolderFileId, setSelectedFolderFileId] = useState<string | null>(null);
+  const [loadingFolderFile, setLoadingFolderFile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<FolderUploadProgress | null>(null);
   const [faultDrilldownPreset, setFaultDrilldownPreset] =
     useState<FaultFilterPreset | null>(null);
@@ -77,10 +85,10 @@ export default function App() {
       setZoomRange(null);
 
       const faultText = faultRes && faultRes.ok ? await faultRes.text() : '';
-      setFolderDataset((prev) =>
-        prev && !prev.isSample
-          ? prev
-          : buildSampleFolderDataset(faultText, chargingText)
+      const sampleDataset = buildSampleFolderDataset(faultText, chargingText);
+      setFolderDataset((prev) => (prev && !prev.isSample ? prev : sampleDataset));
+      setSelectedFolderFileId((prev) =>
+        prev ?? sampleDataset.chargingFiles[0]?.id ?? null
       );
     } catch (err) {
       setErrorMessage(
@@ -110,6 +118,7 @@ export default function App() {
       }
       setParsedLog(result);
       setIsCustomFile(true);
+      setSelectedFolderFileId(null);
       setSelectedSessionIdx(result.sessions[0]?.sessionIndex ?? 0);
       setPinnedIndex(null);
       setHoveredIndex(null);
@@ -121,6 +130,33 @@ export default function App() {
     };
     reader.readAsText(file, 'utf-8');
   }, []);
+
+  const handleSelectFolderChargingFile = useCallback(
+    async (fileRef: ChargingLogFileRef) => {
+      setLoadingFolderFile(true);
+      setErrorMessage(null);
+      try {
+        const parsed = await loadChargingFileDetail(fileRef);
+        const label = `${fileRef.chargerId} · ${fileRef.channel} · ${fileRef.fileName}`;
+        setParsedLog({ ...parsed, fileName: label });
+        setSelectedFolderFileId(fileRef.id);
+        setIsCustomFile(true);
+        setSelectedSessionIdx(parsed.sessions[0]?.sessionIndex ?? 0);
+        setPinnedIndex(null);
+        setHoveredIndex(null);
+        setZoomRange(null);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? `파일을 불러오는 중 오류가 발생했습니다: ${err.message}`
+            : '선택한 충전 로그 파일을 읽을 수 없습니다.'
+        );
+      } finally {
+        setLoadingFolderFile(false);
+      }
+    },
+    []
+  );
 
   const handleFolderFilesLoad = useCallback(
     async (files: File[], mode: 'replace' | 'append') => {
@@ -142,12 +178,29 @@ export default function App() {
           return;
         }
 
+        let nextDataset: FolderDataset = parsedFolder;
         setFolderDataset((prev) => {
           if (mode === 'append' && prev && !prev.isSample) {
-            return mergeFolderDatasets(prev, parsedFolder);
+            nextDataset = mergeFolderDatasets(prev, parsedFolder);
+            return nextDataset;
           }
+          nextDataset = parsedFolder;
           return parsedFolder;
         });
+
+        // Share uploaded folder's ChargingLOG directly with the Charging Analyzer tab
+        if (parsedFolder.chargingFiles.length > 0) {
+          const sortedIncoming = [...parsedFolder.chargingFiles].sort((a, b) => {
+            const hasSessionDiff =
+              Number(b.sessions.length > 0) - Number(a.sessions.length > 0);
+            if (hasSessionDiff !== 0) return hasSessionDiff;
+            return b.dateKey.localeCompare(a.dateKey);
+          });
+          const defaultFile = sortedIncoming[0];
+          if (defaultFile) {
+            void handleSelectFolderChargingFile(defaultFile);
+          }
+        }
 
         setTimeout(() => setUploadProgress(null), 400);
       } catch (err) {
@@ -159,7 +212,7 @@ export default function App() {
         );
       }
     },
-    []
+    [handleSelectFolderChargingFile]
   );
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -188,8 +241,9 @@ export default function App() {
   }, []);
 
   const handleOpenInChargingTab = useCallback(
-    (parsed: ParsedLogResult, label: string) => {
+    (parsed: ParsedLogResult, label: string, fileRef: ChargingLogFileRef) => {
       setParsedLog({ ...parsed, fileName: label });
+      setSelectedFolderFileId(fileRef.id);
       setIsCustomFile(true);
       setSelectedSessionIdx(parsed.sessions[0]?.sessionIndex ?? 0);
       setPinnedIndex(null);
@@ -547,6 +601,29 @@ export default function App() {
     exportTelemetryToCsv(sessionPoints, parsedLog.fileName);
   }, [parsedLog, sessionPoints]);
 
+  // Overlay matching FaultLog markers when viewing a ChargingLOG file from the uploaded folder
+  const chargingTabFaultMarkers = useMemo<ChartEventMarker[]>(() => {
+    if (!folderDataset || !selectedFolderFileId) return [];
+    const fileRef = folderDataset.chargingFiles.find(
+      (f) => f.id === selectedFolderFileId
+    );
+    if (!fileRef) return [];
+    return folderDataset.faultEvents
+      .filter(
+        (e) =>
+          e.isError &&
+          e.chargerId === fileRef.chargerId &&
+          e.channel === fileRef.channel &&
+          e.dateKey === fileRef.dateKey
+      )
+      .slice(0, 8)
+      .map((e) => ({
+        timestampMs: e.timestampMs,
+        label: `Fault [${e.errorCode}] ${e.timeLabel}`,
+        color: '#DC2626',
+      }));
+  }, [folderDataset, selectedFolderFileId]);
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       {/* Hidden inputs: single file & full folder */}
@@ -679,9 +756,47 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: Single-File Charging Analyzer */}
+        {/* TAB 1: Charging Analyzer (supports single .txt upload + shared folder file picker) */}
         {activeTab === 'charging' && (
           <>
+            {uploadProgress && uploadProgress.phase !== 'done' && (
+              <div className="bg-white border border-blue-200 rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-800">
+                    {uploadProgress.phase === 'scanning'
+                      ? '폴더 구조 스캔 중...'
+                      : uploadProgress.phase === 'parsing_faults'
+                        ? 'FaultLog 분석 중...'
+                        : 'ChargingLOG 인덱싱 중...'}
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-500">
+                    {uploadProgress.processed} / {uploadProgress.total}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 transition-all duration-150"
+                    style={{
+                      width: `${Math.min(100, Math.round((uploadProgress.processed / Math.max(1, uploadProgress.total)) * 100))}%`,
+                    }}
+                  />
+                </div>
+                <div className="text-[11px] font-mono text-slate-400 truncate">
+                  {uploadProgress.currentFile}
+                </div>
+              </div>
+            )}
+
+            {folderDataset && folderDataset.chargingFiles.length > 0 && (
+              <FolderChargingSelector
+                dataset={folderDataset}
+                selectedFileId={selectedFolderFileId}
+                loadingFile={loadingFolderFile}
+                onSelectFile={(fileRef) => void handleSelectFolderChargingFile(fileRef)}
+                onTriggerFolderUpload={triggerFolderPicker}
+              />
+            )}
+
             <section id="summary" className="space-y-5">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div className="space-y-1.5 min-w-0">
@@ -991,6 +1106,7 @@ export default function App() {
                   rightAxisLabel={mainSeriesConfig.rightLabel}
                   showExtendedTooltip
                   costCurrency={costCurrency}
+                  eventMarkers={chargingTabFaultMarkers}
                   extraHeaderControl={
                     <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
                       {(
